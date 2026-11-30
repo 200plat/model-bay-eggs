@@ -44,6 +44,7 @@ ModelBayEggs.triggerComet / triggerFireflies / (and more)
 
 - **Konami code** `↑↑↓↓←→←→BA` → 20s Star Drive; twice within 5s → Portal
 - **Bottom-left toolbar**: 👁 show/hide icons · 🔇 music · 1x/10x warp · theme cycle · 🎭 hide/show all effects · ▲▽ on-top/behind · 🎄 festive · **🖼️ scenes cycle** · ⚙️ settings panel
+- **🎭 theater mode** really pauses: it cancels the render loop and pending frames, and disables host-page backdrop blur, filters, transitions and animations — near-zero GPU while hidden. In visible mode, infinite host animations are replaced with static glows so the compositor isn't repainting every frame.
 ![The settings panel, with every egg and every scene](docs/panel.jpg)
 
 - **⚙️ settings panel**: preset themes (minimal, sky life, ground life, spooky, festive, nature, everything) + per-egg toggle + ▲/▽ layer button + animated previews per row

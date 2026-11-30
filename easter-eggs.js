@@ -31,21 +31,29 @@
   // ---------------------------------------------------------- canvas (two layers)
   // Front canvas sits above the UI (z-index 5), back canvas behind it (z-index -1).
   // Each easter egg renders on the layer for which its "on top" toggle is set.
+  // Keep the canvases at native resolution. The real GPU savings came from
+  // killing infinite CSS animations, not from throwing away canvas pixels.
+  const RENDER_SCALE = 1;
   let cvFront = document.getElementById('bg');
   if (!cvFront) {
     cvFront = document.createElement('canvas');
     cvFront.id = 'bg';
-    cvFront.style.cssText = 'position:fixed;inset:0;z-index:5;opacity:.9;pointer-events:none';
+    cvFront.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:5;opacity:.9;pointer-events:none';
     document.body.appendChild(cvFront);
   }
   const cvBack = document.createElement('canvas');
   cvBack.id = 'bg-behind';
-  cvBack.style.cssText = 'position:fixed;inset:0;z-index:-1;opacity:.9;pointer-events:none';
+  cvBack.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:-1;opacity:.9;pointer-events:none';
   document.body.appendChild(cvBack);
   const CTX_FRONT = cvFront.getContext('2d');
   const CTX_BACK = cvBack.getContext('2d');
   let ctx = CTX_FRONT;   // reassigned per egg in the render loop
-  const fit = () => { cvFront.width = cvBack.width = innerWidth; cvFront.height = cvBack.height = innerHeight; };
+  const fit = () => {
+    const w = Math.max(1, Math.round(innerWidth * RENDER_SCALE));
+    const h = Math.max(1, Math.round(innerHeight * RENDER_SCALE));
+    cvFront.width = cvBack.width = w;
+    cvFront.height = cvBack.height = h;
+  };
   fit(); addEventListener('resize', fit);
 
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -606,7 +614,7 @@
             <div class="mbp-row"><button id="mbp-reset">reset defaults</button></div>
           </div>
         </div>`;
-      modal.style.cssText = 'position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(4,8,18,.55);backdrop-filter:blur(4px)';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(4,8,18,.9)';
       modal.querySelector('.mbp-card').style.cssText = 'background:#131a28;border:1px solid #223049;border-radius:1rem;min-width:420px;max-width:780px;max-height:86vh;overflow:auto;box-shadow:0 10px 60px rgba(0,0,0,.6);color:#e8ecf4;font-family:ui-sans-serif,system-ui,sans-serif';
       modal.querySelector('.mbp-head').style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:.8rem 1rem;border-bottom:1px solid #223049;font-weight:700;letter-spacing:.02em;position:sticky;top:0;background:#131a28;z-index:1';
       modal.querySelector('.mbp-head button').style.cssText = 'cursor:pointer;background:none;border:none;color:#8b98b4;font-size:1.1rem';
@@ -1611,13 +1619,13 @@
     <button type="button" id="mb-btn-speed" title="warp speed: 1x / 10x event rate">1x</button>
     <button type="button" id="mb-btn-theme" title="egg theme">⬜</button>
     <button type="button" id="mb-btn-scene" title="background scenes — click to cycle">🏙️</button>
-    <button type="button" id="mb-btn-theater" title="hide all characters and effects (animations pause invisibly)">🎭</button>
+    <button type="button" id="mb-btn-theater" title="hide effects, pause rendering, disable blur and CSS animations">🎭</button>
     <button type="button" id="mb-btn-ontop" title="toggle all effects on top of UI / behind UI">▽</button>
     <button type="button" id="mb-btn-festive" title="festive — off — click to cycle">⬜</button>
     <button type="button" id="mb-btn-config" title="easter egg settings — toggle each event">⚙️</button>`;
   settingsBar.style.cssText = 'position:fixed;left:14px;bottom:14px;z-index:9000;display:flex;gap:.35rem;transition:gap .25s';
   settingsBar.querySelectorAll('button').forEach(b => {
-    b.style.cssText = 'background:rgba(19,26,40,.8);backdrop-filter:blur(3px);border:1px solid rgba(140,180,255,.45);border-radius:.6rem;color:#e8ecf4;min-width:54px;height:40px;padding:0 .35rem;font-size:17px;cursor:pointer';
+    b.style.cssText = 'background:#131c2b;border:1px solid rgba(140,180,255,.45);border-radius:.6rem;color:#e8ecf4;min-width:54px;height:40px;padding:0 .35rem;font-size:17px;cursor:pointer';
   });
   // the eye itself always stays visible — just toggles the rest of the icons
   const eyeBtn = settingsBar.querySelector('#mb-btn-eye');
@@ -2991,10 +2999,32 @@
 
   // ---------------------------------------------------------- effects master switch
   let effectsVisible = store.get('effects', true);
+  // Host-page frosted glass *and infinite CSS animations* keep the GPU busy even
+  // with the canvases hidden. Infinite animations are now static glows in both
+  // modes; theater mode additionally kills blur/filter/transitions entirely.
+  const perfStyle = document.createElement('style');
+  perfStyle.id = 'mb-eggs-perf';
+  perfStyle.textContent = `
+    /* Infinite CSS animations were the real GPU hog: they forced a compositor
+       commit every display frame even when the canvas was idle. Keep the glow,
+       drop the animation. */
+    body:not(.mb-effects-hidden) h1 .spark,
+    body:not(.mb-effects-hidden) .card.hot,
+    body:not(.mb-effects-hidden) .dot.on { animation: none !important; }
+    body:not(.mb-effects-hidden) h1 .spark { filter: drop-shadow(0 0 10px #7b3ff2aa) !important; }
+    body:not(.mb-effects-hidden) .card.hot { box-shadow: 0 0 24px #2f5cff33, inset 0 0 30px #2f5cff18 !important; }
+    body:not(.mb-effects-hidden) .dot.on { box-shadow: 0 0 10px #3ddc8488 !important; }
+    body.mb-effects-hidden *, body.mb-effects-hidden *::before, body.mb-effects-hidden *::after { animation: none !important; transition: none !important; filter: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  `;
+  document.head.appendChild(perfStyle);
+  // Declared here (not down at the loop) so applyEffects() can stop/start it.
+  let rafId = 0, rafTimer = 0, lastTs = performance.now();
   function applyEffects(v) {
     effectsVisible = v;
+    document.body.classList.toggle('mb-effects-hidden', !v);
     cvFront.style.display = v ? '' : 'none';
     cvBack.style.display = v ? '' : 'none';
+    if (v) startLoop(); else stopLoop();
   }
   const theaterBtn = settingsBar.querySelector('#mb-btn-theater');
   theaterBtn.addEventListener('click', () => {
@@ -3042,7 +3072,9 @@
       sceneBtn.textContent = (SCENE[cur] || SCENE.none).split(' ')[0];
       sceneBtn.title = (SCENE[cur] || SCENE.none) + ' — click to cycle';
     }
-    el('mb-btn-theater').title = effectsVisible ? 'hide all characters & effects' : 'show all characters & effects';
+    el('mb-btn-theater').title = effectsVisible
+      ? 'hide effects, pause rendering, disable blur + CSS animations'
+      : 'show effects, resume rendering, restore blur + animations';
   }
   document.getElementById('mb-btn-music').addEventListener('click', toggleMusic);
   document.getElementById('mb-btn-speed').addEventListener('click', toggleSpeed);
@@ -3090,11 +3122,26 @@
   console.log('%cpsst… a certain key sequence ↑↑↓↓←→←→BA awakens the stars. Twice for the portal.', 'color:#566284');
 
   // ---------------------------------------------------------- main loop
-  let t = 0, lastTs = performance.now();
+  let t = 0;
   let frameFailures = 0;
+  const FRAME_MS = 1000 / 60; // full-smoothness; the costly CSS churn is gone
   function frame(ts) {
-    if (ts === undefined) ts = lastTs;
-    const dt = Math.min(.05, Math.max(0, (ts - lastTs) / 1000)); lastTs = ts;
+    rafId = 0;
+    // Hard stop when hidden or in theater mode — no reschedule, no GPU wake-up.
+    if (!effectsVisible || document.hidden) return;
+    if (ts === undefined) ts = performance.now();
+    // Wait out the remainder with a timer instead of re-firing rAF at 120 Hz
+    // just to skip the frame — that alone was waking the main thread 120x/s.
+    const elapsed = ts - lastTs;
+    if (elapsed < FRAME_MS - 1) {
+      rafTimer = setTimeout(() => {
+        rafTimer = 0;
+        if (effectsVisible && !document.hidden && !rafId) rafId = requestAnimationFrame(frame);
+      }, Math.max(1, FRAME_MS - elapsed));
+      return;
+    }
+    const dt = Math.min(.05, Math.max(0, elapsed / 1000)); lastTs = ts;
+    const step = Math.min(3, dt * 60 || 1); // keep time-based eggs at normal speed if throttled
     const now = Date.now();
 
     // Each stage of the frame runs in its own try/catch, so one broken egg can
@@ -3106,11 +3153,11 @@
       }
     };
 
-    if (!effectsVisible) { requestAnimationFrame(frame); return; }
+    if (!effectsVisible || document.hidden) return;
     safe('state', () => {
       const hyper = Date.now() < hyperUntil;
       const gpuF = ((window.__gpu || 0) / 100);
-      t += (0.008 + gpuF * 0.05) * (hyper ? 3.2 : 1);
+      t += (0.008 + gpuF * 0.05) * (hyper ? 3.2 : 1) * step;
     });
 
     try { CTX_FRONT.clearRect(0, 0, cvFront.width, cvFront.height); } catch (e) {}
@@ -3250,9 +3297,22 @@
     });
 
     frameFailures = 0;
-    requestAnimationFrame(frame);
+    rafId = requestAnimationFrame(frame);
   }
-  if (!reduced) requestAnimationFrame(frame);
+  function stopLoop() {
+    if (rafId) cancelAnimationFrame(rafId);
+    if (rafTimer) clearTimeout(rafTimer);
+    rafId = 0; rafTimer = 0;
+  }
+  function startLoop() {
+    if (reduced || rafId || rafTimer || !effectsVisible || document.hidden) return;
+    lastTs = performance.now();
+    rafId = requestAnimationFrame(frame);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopLoop(); else startLoop();
+  });
+  startLoop();
 
   // ---------------------------------------------------------- pointer interactions
   // Clicks/drag on empty sky: drag = star-dust trail, click near a UFO = dodge,
